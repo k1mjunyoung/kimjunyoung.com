@@ -35,6 +35,7 @@ ko/        # 예전 마크다운 포스트 원본 (현재 코드에서는 사용
 - Spring Boot 4.0.9 + Java 17, Gradle
 - Spring Web MVC, Data JPA, Validation, PostgreSQL, Lombok, springdoc-openapi (API 문서)
 - API 문서: `/swagger-ui.html`(UI), `/v3/api-docs`(명세 JSON). 컨트롤러의 `@Operation` 등에서 만들어진다. 운영에서 끄려면 `API_DOCS_ENABLED=false`
+- 프로필: `application.yaml`(공통) + `application-local.yaml` / `application-prod.yaml`. 지정하지 않으면 `local`(`spring.profiles.default`), 운영은 `docker-compose.yml`의 `SPRING_PROFILES_ACTIVE=prod`. 지금은 로그 레벨만 다르다 (`server` 패키지: local DEBUG, prod INFO)
 - 로그: SLF4J(`@Slf4j`), 기본 텍스트 패턴. SQL 로그는 꺼 둠 (기준은 노션 이슈 #109)
   - 일이 일어난 메서드에서 직접 찍는다. 실패는 예외를 던지기 직전에 그 메서드가 찍고, `ApiExceptionHandler`는 응답만 만든다 (컨트롤러 전에 나는 요청 바디 오류만 핸들러에서 찍음)
   - 형식: `[한글 동작] key=value ...` (예: `[글 수정] id=1 slug=s published=false`, `[인증 실패] reason=wrong_key`). grep은 `grep -F "[글 "`
@@ -50,7 +51,7 @@ npm run build                    # 프로덕션 빌드 (prebuild: search-ko.json
 node scripts/build-search.mjs    # 검색 인덱스만 재생성
 
 # server (cd server)
-./gradlew bootRun                # 실행
+./gradlew bootRun                # 실행 (local 프로필)
 ./gradlew build                  # 빌드와 테스트
 ```
 

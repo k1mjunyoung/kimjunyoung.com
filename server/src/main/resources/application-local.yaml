@@ -1,0 +1,5 @@
+# 로컬 개발용. 프로필을 지정하지 않으면 이 설정이 켜진다 (spring.profiles.default)
+logging:
+  level:
+    # 우리 코드(server 패키지)는 DEBUG까지. 조회 404([글 없음]) 같은 DEBUG 로그도 보인다
+    server: debug

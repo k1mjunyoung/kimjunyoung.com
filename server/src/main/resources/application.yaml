@@ -1,6 +1,9 @@
 spring:
   application:
     name: server
+  profiles:
+    # 프로필을 따로 주지 않으면 local (bootRun). 운영은 docker-compose에서 prod로 켠다
+    default: local
   config:
     import: optional:file:.env[.properties]
   datasource:
