@@ -35,7 +35,11 @@ ko/        # 예전 마크다운 포스트 원본 (현재 코드에서는 사용
 - Spring Boot 4.0.9 + Java 17, Gradle
 - Spring Web MVC, Data JPA, Validation, PostgreSQL, Lombok, springdoc-openapi (API 문서)
 - API 문서: `/swagger-ui.html`(UI), `/v3/api-docs`(명세 JSON). 컨트롤러의 `@Operation` 등에서 만들어진다. 운영에서 끄려면 `API_DOCS_ENABLED=false`
-- 로그: SLF4J(`@Slf4j`). SQL 로그는 꺼 둠. 글 작성 INFO, 인증/검증 실패 WARN, 404 DEBUG. API 키 값은 로그에 남기지 않는다
+- 로그: SLF4J(`@Slf4j`), 기본 텍스트 패턴. SQL 로그는 꺼 둠 (기준은 노션 이슈 #109)
+  - 일이 일어난 메서드에서 직접 찍는다. 실패는 예외를 던지기 직전에 그 메서드가 찍고, `ApiExceptionHandler`는 응답만 만든다 (컨트롤러 전에 나는 요청 바디 오류만 핸들러에서 찍음)
+  - 형식: `[한글 동작] key=value ...` (예: `[글 수정] id=1 slug=s published=false`, `[인증 실패] reason=wrong_key`). grep은 `grep -F "[글 "`
+  - 레벨: 글 작성·수정·삭제 INFO, 클라이언트 실수(인증·검증·바디 오류, slug 중복, 수정·삭제 대상 없음) WARN, 서버에 `API_KEY` 없음 ERROR, 조회 404 DEBUG, 조회 성공은 남기지 않음
+  - API 키 값, 글 본문, 클라이언트 IP는 남기지 않는다. 요청 ID(MDC)도 쓰지 않는다
 
 ## 명령어
 

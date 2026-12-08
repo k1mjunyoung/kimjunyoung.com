@@ -11,7 +11,9 @@ import jakarta.validation.Validator;
 import java.net.URI;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -31,6 +33,7 @@ import server.dto.PostSummaryResponse;
 import server.dto.PostUpdateRequest;
 
 @Tag(name = "Posts", description = "블로그 글 조회, 작성, 수정, 삭제")
+@Slf4j
 @RestController
 @RequestMapping("/api/posts")
 @RequiredArgsConstructor
@@ -122,6 +125,11 @@ public class PostController {
     private <T> void validate(T request) {
         Set<ConstraintViolation<T>> violations = validator.validate(request);
         if (!violations.isEmpty()) {
+            String fields = violations.stream()
+                    .map(v -> v.getPropertyPath().toString())
+                    .sorted()
+                    .collect(Collectors.joining(","));
+            log.warn("[요청 검증 실패] fields={}", fields);
             throw new ConstraintViolationException(violations);
         }
     }
