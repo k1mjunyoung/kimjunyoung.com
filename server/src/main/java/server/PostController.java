@@ -11,12 +11,16 @@ import jakarta.validation.Validator;
 import java.net.URI;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -26,8 +30,10 @@ import server.dto.AdjacentPostsResponse;
 import server.dto.PostCreateRequest;
 import server.dto.PostResponse;
 import server.dto.PostSummaryResponse;
+import server.dto.PostUpdateRequest;
 
-@Tag(name = "Posts", description = "블로그 글 조회와 작성")
+@Tag(name = "Posts", description = "블로그 글 조회, 작성, 수정, 삭제")
+@Slf4j
 @RestController
 @RequestMapping("/api/posts")
 @RequiredArgsConstructor
@@ -72,14 +78,59 @@ public class PostController {
             @RequestBody PostCreateRequest request) {
         // 인증을 먼저 해서 키 없는 요청에는 검증 메시지도 내주지 않는다 (그래서 @Valid 대신 직접 검증)
         apiKeyVerifier.verify(authorization, headerKey, request.apiKey());
-        Set<ConstraintViolation<PostCreateRequest>> violations = validator.validate(request);
-        if (!violations.isEmpty()) {
-            throw new ConstraintViolationException(violations);
-        }
+        validate(request);
 
         PostResponse created = postService.createPost(request);
         URI location = UriComponentsBuilder.fromPath("/api/posts/{slug}")
                 .buildAndExpand(created.slug()).encode().toUri();
         return ResponseEntity.created(location).body(created);
+    }
+
+    @Operation(summary = "글 수정",
+            description = "API 키가 필요하다. 보낸 값으로 전체를 바꾼다(null은 비움). slug는 바꿀 수 없다. 비공개 글도 수정할 수 있다")
+    @SecurityRequirement(name = "bearerAuth")
+    @ApiResponse(responseCode = "200", description = "수정됨")
+    @ApiResponse(responseCode = "400", description = "검증 실패 또는 읽을 수 없는 바디")
+    @ApiResponse(responseCode = "401", description = "API 키가 없거나 맞지 않음")
+    @ApiResponse(responseCode = "404", description = "없거나 삭제된 글")
+    @PutMapping("/{slug}")
+    public PostResponse updatePost(
+            @Parameter(description = "고칠 글 주소", example = "hello-world") @PathVariable String slug,
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+            @RequestHeader(value = "X-API-Key", required = false) String headerKey,
+            @RequestBody PostUpdateRequest request) {
+        apiKeyVerifier.verify(authorization, headerKey, request.apiKey());
+        validate(request);
+        return postService.updatePost(slug, request);
+    }
+
+    @Operation(summary = "글 삭제",
+            description = "API 키가 필요하다. 소프트 삭제라 DB에는 남고, 삭제된 글의 slug는 다시 쓸 수 없다(작성 시 409)")
+    @SecurityRequirement(name = "bearerAuth")
+    @ApiResponse(responseCode = "204", description = "삭제됨")
+    @ApiResponse(responseCode = "401", description = "API 키가 없거나 맞지 않음")
+    @ApiResponse(responseCode = "404", description = "없거나 이미 삭제된 글")
+    @DeleteMapping("/{slug}")
+    public ResponseEntity<Void> deletePost(
+            @Parameter(description = "지울 글 주소", example = "hello-world") @PathVariable String slug,
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+            @RequestHeader(value = "X-API-Key", required = false) String headerKey) {
+        // DELETE는 바디가 없으니 바디 apiKey는 받지 않는다
+        apiKeyVerifier.verify(authorization, headerKey, null);
+        postService.deletePost(slug);
+        return ResponseEntity.noContent().build();
+    }
+
+    /** 인증 뒤에 부른다. 키 없는 요청에는 검증 메시지도 내주지 않으려고 @Valid 대신 직접 검증 */
+    private <T> void validate(T request) {
+        Set<ConstraintViolation<T>> violations = validator.validate(request);
+        if (!violations.isEmpty()) {
+            String fields = violations.stream()
+                    .map(v -> v.getPropertyPath().toString())
+                    .sorted()
+                    .collect(Collectors.joining(","));
+            log.warn("[요청 검증 실패] fields={}", fields);
+            throw new ConstraintViolationException(violations);
+        }
     }
 }

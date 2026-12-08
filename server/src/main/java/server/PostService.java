@@ -13,6 +13,7 @@ import server.dto.AdjacentPostsResponse;
 import server.dto.PostCreateRequest;
 import server.dto.PostResponse;
 import server.dto.PostSummaryResponse;
+import server.dto.PostUpdateRequest;
 import server.exception.DuplicateSlugException;
 import server.exception.PostNotFoundException;
 
@@ -51,6 +52,7 @@ public class PostService {
         String slug = request.slug().strip();
         // slug는 unique라 삭제된 글(deleted_at)과도 겹치면 안 된다
         if (postRepository.existsBySlug(slug)) {
+            log.warn("[slug 중복] slug={}", slug);
             throw new DuplicateSlugException(slug);
         }
         Post post = Post.builder()
@@ -67,11 +69,45 @@ public class PostService {
         try {
             // flush해서 동시 요청으로 unique 위반이 나면 여기서 409로 바꾼다
             Post saved = postRepository.saveAndFlush(post);
-            log.info("글 작성: id={}, slug={}, 공개={}", saved.getId(), saved.getSlug(), saved.isPublished());
+            log.info("[글 작성] id={} slug={} published={}", saved.getId(), saved.getSlug(), saved.isPublished());
             return PostResponse.from(saved);
         } catch (DataIntegrityViolationException e) {
+            log.warn("[slug 중복] slug={} reason=concurrent_insert", slug);
             throw new DuplicateSlugException(slug);
         }
+    }
+
+    @Transactional
+    public PostResponse updatePost(String slug, PostUpdateRequest request) {
+        Post post = findNotDeleted(slug);
+
+        post.update(
+                request.title().strip(),
+                blankToNull(request.description()),
+                normalizeTags(request.tags()),
+                request.content(),
+                blankToNull(request.thumbnailUrl())
+        );
+
+        if (request.publish() && !post.isPublished()) {
+            post.publish(post.getPublishedAt() != null ? post.getPublishedAt() : Instant.now());
+        } else if (!request.publish() && post.isPublished()) {
+            post.unpublish();
+        }
+
+        // 변경 감지는 원래 커밋 때 flush된다. 그 전에 응답을 만들면 @PreUpdate가 아직 안 돌아서
+        // updatedAt이 옛날 값이다. 그래서 여기서 먼저 flush한다
+        postRepository.flush();
+        log.info("[글 수정] id={} slug={} published={}", post.getId(), post.getSlug(), post.isPublished());
+        return PostResponse.from(post);
+    }
+
+    /** 소프트 삭제. 응답 본문이 없어서 flush 없이 커밋 때 변경 감지에 맡긴다 */
+    @Transactional
+    public void deletePost(String slug) {
+        Post post = findNotDeleted(slug);
+        post.softDelete();
+        log.info("[글 삭제] id={} slug={}", post.getId(), post.getSlug());
     }
 
     private static String blankToNull(String value) {
@@ -92,6 +128,19 @@ public class PostService {
 
     private Post findPublished(String slug) {
         return postRepository.findBySlugAndIsPublishedTrueAndDeletedAtIsNull(slug)
-                .orElseThrow(() -> new PostNotFoundException(slug));
+                .orElseThrow(() -> {
+                    // 삭제·비공개 글의 예전 주소, client 빌드 때도 정상적으로 나온다
+                    log.debug("[글 없음] slug={}", slug);
+                    return new PostNotFoundException(slug);
+                });
+    }
+
+    /** 수정·삭제용. 비공개 글도 찾고, 삭제된 글은 없는 것으로 본다 */
+    private Post findNotDeleted(String slug) {
+        return postRepository.findBySlugAndDeletedAtIsNull(slug)
+                .orElseThrow(() -> {
+                    log.warn("[글 없음] slug={}", slug);
+                    return new PostNotFoundException(slug);
+                });
     }
 }

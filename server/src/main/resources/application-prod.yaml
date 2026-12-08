@@ -1,0 +1,5 @@
+# 운영용. docker-compose의 SPRING_PROFILES_ACTIVE=prod로 켠다
+logging:
+  level:
+    # 잠깐 DEBUG가 필요하면 파일을 고치지 말고 환경변수 LOGGING_LEVEL_SERVER=debug로 덮어쓴다
+    server: info

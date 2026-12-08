@@ -16,6 +16,8 @@ public interface PostRepository extends JpaRepository<Post, Long> {
 
     List<Post> findByIsPublishedTrueAndDeletedAtIsNullOrderByPublishedAtDescIdDesc();
 
+    Optional<Post> findBySlugAndDeletedAtIsNull(String slug);
+
     /** 기준 글보다 최신 글. 가까운 순 */
     @Query("""
         select p from Post p

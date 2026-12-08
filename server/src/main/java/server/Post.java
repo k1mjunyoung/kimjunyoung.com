@@ -75,6 +75,19 @@ public class Post {
         this.deletedAt = Instant.now();
     }
 
+    public void update(String title, String description, List<String> tags, String content, String thumbnailUrl) {
+        this.title = title;
+        this.description = description;
+        this.tags = new ArrayList<>(tags);
+        this.content = content;
+        this.thumbnailUrl = thumbnailUrl;
+    }
+
+    /** 비공개로 내린다. publishedAt은 남겨서 다시 발행하면 원래 발행일로 돌아간다 */
+    public void unpublish() {
+        this.isPublished = false;
+    }
+
     @PrePersist
     void onCreate() {
         this.createdAt = Instant.now();

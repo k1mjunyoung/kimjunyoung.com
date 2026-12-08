@@ -35,7 +35,12 @@ ko/        # 예전 마크다운 포스트 원본 (현재 코드에서는 사용
 - Spring Boot 4.0.9 + Java 17, Gradle
 - Spring Web MVC, Data JPA, Validation, PostgreSQL, Lombok, springdoc-openapi (API 문서)
 - API 문서: `/swagger-ui.html`(UI), `/v3/api-docs`(명세 JSON). 컨트롤러의 `@Operation` 등에서 만들어진다. 운영에서 끄려면 `API_DOCS_ENABLED=false`
-- 로그: SLF4J(`@Slf4j`). SQL 로그는 꺼 둠. 글 작성 INFO, 인증/검증 실패 WARN, 404 DEBUG. API 키 값은 로그에 남기지 않는다
+- 프로필: `application.yaml`(공통) + `application-local.yaml` / `application-prod.yaml`. 지정하지 않으면 `local`(`spring.profiles.default`), 운영은 `docker-compose.yml`의 `SPRING_PROFILES_ACTIVE=prod`. 지금은 로그 레벨만 다르다 (`server` 패키지: local DEBUG, prod INFO)
+- 로그: SLF4J(`@Slf4j`), 기본 텍스트 패턴. SQL 로그는 꺼 둠 (기준은 노션 이슈 #109)
+  - 일이 일어난 메서드에서 직접 찍는다. 실패는 예외를 던지기 직전에 그 메서드가 찍고, `ApiExceptionHandler`는 응답만 만든다 (컨트롤러 전에 나는 요청 바디 오류만 핸들러에서 찍음)
+  - 형식: `[한글 동작] key=value ...` (예: `[글 수정] id=1 slug=s published=false`, `[인증 실패] reason=wrong_key`). grep은 `grep -F "[글 "`
+  - 레벨: 글 작성·수정·삭제 INFO, 클라이언트 실수(인증·검증·바디 오류, slug 중복, 수정·삭제 대상 없음) WARN, 서버에 `API_KEY` 없음 ERROR, 조회 404 DEBUG, 조회 성공은 남기지 않음
+  - API 키 값, 글 본문, 클라이언트 IP는 남기지 않는다. 요청 ID(MDC)도 쓰지 않는다
 
 ## 명령어
 
@@ -46,7 +51,7 @@ npm run build                    # 프로덕션 빌드 (prebuild: search-ko.json
 node scripts/build-search.mjs    # 검색 인덱스만 재생성
 
 # server (cd server)
-./gradlew bootRun                # 실행
+./gradlew bootRun                # 실행 (local 프로필)
 ./gradlew build                  # 빌드와 테스트
 ```
 
@@ -55,7 +60,6 @@ node scripts/build-search.mjs    # 검색 인덱스만 재생성
 - `client/.env.local` (커밋 금지). 항목은 `client/.env.example` 참고
 - `USE_SUPABASE`: 포스트 데이터 소스 (`false`면 server API, `true`면 Supabase 레거시). 빌드 때 정해지므로 바꾸면 다시 배포
 - `API_URL`: server API 주소 (로컬 `http://localhost:8080`). 빌드와 서버 렌더링에서만 쓰므로 `NEXT_PUBLIC_`가 아니다
-- `WRITE_PASSWORD`: `/write` 접근 암호 (없으면 글 작성 꺼짐). `ADMIN_API_TOKEN`: server 쓰기 API 호출 토큰 (server `.env`와 같은 값). 둘 다 서버 전용
 - 나머지는 `NEXT_PUBLIC_*`: 사이트 메타, GA, AdSense, Giscus, (이전 스크립트용) Supabase URL과 anon key
 - `scripts/build-search.mjs`는 `.env.local`이 없으면 `process.env`에서 읽는다 (Vercel 빌드)
 - 빌드할 때 server가 떠 있어야 한다. API 호출이 실패하면 빈 목록으로 넘기지 않고 빌드가 실패한다
@@ -79,7 +83,7 @@ server 구현 기준:
 - 404 말고 다른 응답 오류는 에러를 던진다 (빌드 실패)
 - 날짜는 UTC ISO 문자열로 온다. 화면용 날짜는 `kstDate()`(`lib/post-meta.ts`)로 KST `YYYY-MM-DD`로 바꾼다
 - `generateStaticParams`로 포스트 페이지를 정적 생성
-- `/`, `/post/[slug]`, `/sitemap.xml`은 `revalidate = 600`(10분)이다. `/write` 저장은 `revalidatePath`로 바로 반영되지만, API를 직접 호출해 쓴 글은 그 신호가 없어서 최대 10분 뒤 반영된다. 검색 인덱스는 빌드 때만 만든다
+- `/`, `/post/[slug]`, `/sitemap.xml`은 `revalidate = 600`(10분)이다. 글은 API로 쓰므로 새 글과 수정, 삭제는 최대 10분 뒤 반영된다. 검색 인덱스는 빌드 때만 만든다
 
 ### 라우팅
 
@@ -88,7 +92,6 @@ server 구현 기준:
 | `/` | `client/app/page.tsx` |
 | `/post/[slug]` | `client/app/post/[slug]/page.tsx` |
 | `/simple` | `client/app/simple/page.tsx` (Tiptap 에디터) |
-| `/write`, `/write/login` | `client/app/write/` (마크다운 글 작성, 이슈 #38) |
 | `/sitemap.xml`, `/robots.txt` | `client/app/sitemap.ts`, `client/app/robots.ts` |
 
 ### 렌더링 (`client/lib/markdown.ts`, `client/lib/post-meta.ts`)
@@ -109,12 +112,9 @@ server 구현 기준:
 - `client/styles/article.css`: 포스트 본문(`.article`) 전용 스타일과 starry-night 문법 색 (포스트 페이지에서만 import)
 - 다크모드: `next-themes`(`Providers.tsx`)가 `html`에 `dark` 클래스를 붙이는 방식, 기본값은 시스템 설정. 헤더에 토글 있음
 
-### 글 작성 (`/write`, 이슈 #38)
+### 글 관리
 
-- `middleware.ts`가 세션 쿠키(`lib/write-auth.ts`, HMAC 서명)로 `/write`를 막고, 서버 액션(`app/write/actions.ts`)도 액션마다 세션을 다시 확인한다
-- 에디터는 CodeMirror 6(`components/write/MarkdownEditor.tsx`, `next/dynamic` ssr false). 미리보기(`LivePreview.tsx`)는 `createArticleProcessor()`(`lib/markdown.ts`)를 브라우저에서 돌려 입력할 때마다 바로 그린다. 글 페이지와 같은 파이프라인이다. starry-night WASM은 `app/write/onig.wasm/route.ts`가 내려준다 (기본값은 esm.sh)
-- `lib/markdown.ts`를 클라이언트에서 import하는 곳은 `/write`의 `LivePreview`뿐이다 (dynamic import라 공개 페이지 번들에는 안 들어간다)
-- 저장: 서버 액션 → `POST /api/posts` (`Authorization: Bearer ADMIN_API_TOKEN`), 성공하면 `revalidatePath`
+- 글 작성, 수정, 삭제는 server API(`POST`, `PUT`, `DELETE /api/posts`)로만 한다. client에는 글 쓰기 화면이 없다 (`/write`는 노션 이슈 #108에서 지웠다)
 
 ### 외부 통합
 
